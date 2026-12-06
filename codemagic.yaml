@@ -1,0 +1,68 @@
+# Codemagic: сборка в облаке без Mac.
+#  • android-apk — APK, аккаунты Apple не нужны.
+#  • ios-testflight — сборка iOS и загрузка в TestFlight. Нужно:
+#      1) Apple Developer Program ($99/год);
+#      2) в App Store Connect создать приложение с Bundle ID dev.insole.smartInsole;
+#      3) в Codemagic: Teams → Integrations → Developer Portal → добавить API key
+#         App Store Connect под именем "ASC";
+#      4) Codemagic сам создаст сертификат и профиль (ios_signing ниже).
+workflows:
+  android-apk:
+    name: Android APK
+    instance_type: linux_x2
+    max_build_duration: 30
+    environment:
+      flutter: 3.50.2
+      java: 17
+    scripts:
+      - name: Зависимости
+        script: flutter pub get
+      - name: Тесты
+        script: flutter test
+      - name: Сборка APK
+        script: flutter build apk --release
+    artifacts:
+      - build/app/outputs/flutter-apk/*.apk
+
+  ios-testflight:
+    name: iOS → TestFlight
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    integrations:
+      app_store_connect: ASC
+    environment:
+      flutter: 3.50.2
+      xcode: latest
+      cocoapods: default
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: dev.insole.smartInsole
+    scripts:
+      - name: Зависимости
+        script: |
+          flutter pub get
+          cd ios && pod install
+      - name: Подпись
+        script: xcode-project use-profiles
+      - name: Сборка IPA
+        script: |
+          flutter build ipa --release \
+            --build-number=$BUILD_NUMBER \
+            --export-options-plist=/Users/builder/export_options.plist
+    artifacts:
+      - build/ios/ipa/*.ipa
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true
+
+  web:
+    name: Web (Codemagic Static Pages)
+    instance_type: linux_x2
+    environment:
+      flutter: 3.50.2
+    scripts:
+      - flutter pub get
+      - flutter build web --release --no-web-resources-cdn
+    artifacts:
+      - build/web/**
