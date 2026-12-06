@@ -1,29 +1,43 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'glass.dart';
+import 'liquid_glass.dart';
 import 'theme.dart';
 
-/// Переход между экранами: мягкий подъём + масштаб + затухание.
+/// Переход между экранами: новый экран мягко «проявляется» из чуть
+/// уменьшенного состояния, а старый в это время уходит вглубь и гаснет.
+/// Затухания почти не перекрываются, поэтому экраны не просвечивают
+/// друг сквозь друга.
 Future<T?> pushScreen<T>(BuildContext context, Widget screen) {
   return Navigator.of(context).push<T>(PageRouteBuilder<T>(
-    transitionDuration: const Duration(milliseconds: 520),
-    reverseTransitionDuration: const Duration(milliseconds: 360),
+    transitionDuration: const Duration(milliseconds: 460),
+    reverseTransitionDuration: const Duration(milliseconds: 340),
     pageBuilder: (_, _, _) => screen,
-    transitionsBuilder: (_, a, sa, child) {
-      final c = CurvedAnimation(parent: a, curve: Curves.easeOutQuart, reverseCurve: Curves.easeInCubic);
-      final out = CurvedAnimation(parent: sa, curve: Curves.easeOutCubic);
-      return FadeTransition(
-        opacity: Tween(begin: 0.0, end: 1.0).animate(c),
-        child: SlideTransition(
-          position: Tween(begin: const Offset(0, .06), end: Offset.zero).animate(c),
-          child: ScaleTransition(
-            scale: Tween(begin: 1.0, end: .94).animate(out),
-            child: FadeTransition(opacity: Tween(begin: 1.0, end: 0.0).animate(out), child: child),
-          ),
-        ),
-      );
-    },
+    transitionsBuilder: (_, a, sa, child) => screenTransition(a, sa, child),
   ));
+}
+
+/// Общая анимация входа/выхода экрана (её же использует полноэкранная карта стоп).
+Widget screenTransition(Animation<double> a, Animation<double> sa, Widget child) {
+  // Входящий экран
+  final inFade = CurvedAnimation(parent: a, curve: const Interval(.22, 1, curve: Curves.easeOut), reverseCurve: const Interval(.3, 1, curve: Curves.easeIn));
+  final inScale = CurvedAnimation(parent: a, curve: Curves.easeOutQuart, reverseCurve: Curves.easeInCubic);
+  // Уходящий экран (когда поверх открывают следующий)
+  final outFade = CurvedAnimation(parent: sa, curve: const Interval(0, .45, curve: Curves.easeOut));
+  final outScale = CurvedAnimation(parent: sa, curve: Curves.easeOutCubic);
+  return FadeTransition(
+    opacity: Tween(begin: 1.0, end: 0.0).animate(outFade),
+    child: ScaleTransition(
+      scale: Tween(begin: 1.0, end: .95).animate(outScale),
+      child: FadeTransition(
+        opacity: inFade,
+        child: ScaleTransition(
+          scale: Tween(begin: .94, end: 1.0).animate(inScale),
+          child: child,
+        ),
+      ),
+    ),
+  );
 }
 
 /// Каркас вложенного экрана: заголовок с кнопкой «назад» и прокручиваемое содержимое.
@@ -397,7 +411,11 @@ String fmtDate(DateTime d) => '${d.day} ${monthsGen[d.month - 1]}, '
     '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
 
 /// Слайдер в стиле стекла.
-class GlassSlider extends StatelessWidget {
+///
+/// Пока палец на слайдере, ползунок увеличивается и становится
+/// Liquid Glass (сквозь него видно преломлённую полосу); после
+/// отпускания — снова белый.
+class GlassSlider extends StatefulWidget {
   const GlassSlider({
     super.key,
     required this.value,
@@ -413,54 +431,121 @@ class GlassSlider extends StatelessWidget {
   final ValueChanged<double>? onChangeEnd;
 
   @override
+  State<GlassSlider> createState() => _GlassSliderState();
+}
+
+class _GlassSliderState extends State<GlassSlider> {
+  static const _thumb = 26.0;
+  bool _active = false;
+
+  void _setActive(bool v) {
+    if (_active != v) setState(() => _active = v);
+  }
+
+  @override
   Widget build(BuildContext context) {
     final p = context.pal;
+    final min = widget.min, max = widget.max, divisions = widget.divisions;
     return LayoutBuilder(builder: (context, c) {
       final w = c.maxWidth;
       double fromDx(double dx) {
         var v = min + (dx / w).clamp(0.0, 1.0) * (max - min);
         if (divisions != null) {
-          final st = (max - min) / divisions!;
+          final st = (max - min) / divisions;
           v = min + ((v - min) / st).round() * st;
         }
         return v;
       }
 
-      final f = ((value - min) / (max - min)).clamp(0.0, 1.0);
-      return GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapDown: (d) => onChanged(fromDx(d.localPosition.dx)),
-        onTapUp: (d) => onChangeEnd?.call(fromDx(d.localPosition.dx)),
-        onHorizontalDragUpdate: (d) => onChanged(fromDx(d.localPosition.dx)),
-        onHorizontalDragEnd: (_) => onChangeEnd?.call(value),
-        child: SizedBox(
-          height: 34,
-          child: Stack(alignment: Alignment.centerLeft, children: [
-            Container(height: 8, decoration: BoxDecoration(color: p.track, borderRadius: BorderRadius.circular(4))),
-            Container(
-              height: 8,
-              width: w * f,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(4),
-                gradient: const LinearGradient(colors: [Palette.violet, Palette.limeDeep]),
-              ),
-            ),
-            Positioned(
-              left: (w - 26) * f,
-              child: Container(
-                width: 26,
-                height: 26,
+      final f = ((widget.value - min) / (max - min)).clamp(0.0, 1.0);
+      // Listener не спорит с жестами: состояние «нажат» точно следует за пальцем.
+      return Listener(
+        onPointerDown: (_) => _setActive(true),
+        onPointerUp: (_) => _setActive(false),
+        onPointerCancel: (_) => _setActive(false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: (d) => widget.onChanged(fromDx(d.localPosition.dx)),
+          onTapUp: (d) => widget.onChangeEnd?.call(fromDx(d.localPosition.dx)),
+          onHorizontalDragStart: (d) => widget.onChanged(fromDx(d.localPosition.dx)),
+          onHorizontalDragUpdate: (d) => widget.onChanged(fromDx(d.localPosition.dx)),
+          onHorizontalDragEnd: (_) => widget.onChangeEnd?.call(widget.value),
+          child: SizedBox(
+            height: 34,
+            child: Stack(clipBehavior: Clip.none, alignment: Alignment.centerLeft, children: [
+              Container(height: 8, decoration: BoxDecoration(color: p.track, borderRadius: BorderRadius.circular(4))),
+              Container(
+                height: 8,
+                width: w * f,
                 decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: Colors.white,
-                  border: Border.all(color: p.glassBorder),
-                  boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 8, offset: Offset(0, 3))],
+                  borderRadius: BorderRadius.circular(4),
+                  gradient: const LinearGradient(colors: [Palette.violet, Palette.limeDeep]),
                 ),
               ),
-            ),
-          ]),
+              Positioned(
+                left: (w - _thumb) * f,
+                child: AnimatedScale(
+                  scale: _active ? 1.55 : 1,
+                  duration: Duration(milliseconds: _active ? 180 : 420),
+                  curve: _active ? Curves.easeOutBack : Curves.elasticOut,
+                  child: _Thumb(active: _active, size: _thumb),
+                ),
+              ),
+            ]),
+          ),
         ),
       );
     });
+  }
+}
+
+class _Thumb extends StatelessWidget {
+  const _Thumb({required this.active, required this.size});
+  final bool active;
+  final double size;
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 220),
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        boxShadow: [
+          BoxShadow(
+            color: Color(active ? 0x22000000 : 0x33000000),
+            blurRadius: active ? 14 : 8,
+            offset: Offset(0, active ? 5 : 3),
+          ),
+        ],
+      ),
+      child: Stack(children: [
+        // Стекло под белой «крышкой»: при нажатии крышка тает и видно линзу.
+        Positioned.fill(
+          child: LiquidGlass(
+            radius: size / 2,
+            refraction: size * .4,
+            bezel: size * .38,
+            blur: 2,
+            child: const SizedBox.expand(),
+          ),
+        ),
+        Positioned.fill(
+          child: AnimatedOpacity(
+            opacity: active ? 0 : 1,
+            duration: Duration(milliseconds: active ? 140 : 260),
+            curve: Curves.easeOut,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: Colors.white,
+                border: Border.all(color: p.glassBorder),
+              ),
+            ),
+          ),
+        ),
+      ]),
+    );
   }
 }

@@ -4,12 +4,12 @@ import 'package:material_ui/material_ui.dart';
 
 import 'core/app_state.dart';
 import 'screens/history.dart';
-import 'screens/import.dart';
 import 'screens/live.dart';
 import 'screens/onboarding.dart';
 import 'screens/settings.dart';
 import 'ui/glass.dart';
 import 'ui/liquid_glass.dart';
+import 'ui/splash.dart';
 import 'ui/tab_bar.dart';
 import 'ui/theme.dart';
 
@@ -65,15 +65,29 @@ class SmartInsoleApp extends StatelessWidget {
   }
 }
 
-/// Показывает загрузку, онбординг или основное приложение.
-class RootGate extends StatelessWidget {
+/// Показывает анимированный вход, загрузку, онбординг или основное приложение.
+class RootGate extends StatefulWidget {
   const RootGate({super.key});
+  @override
+  State<RootGate> createState() => _RootGateState();
+}
+
+class _RootGateState extends State<RootGate> {
+  bool _splashDone = false;
+
   @override
   Widget build(BuildContext context) {
     final s = AppScope.of(context);
     final p = context.pal;
+    // Анимация входа отключается вместе с остальными анимациями в настройках.
+    if (!_splashDone && s.ready && !s.animations) _splashDone = true;
     Widget child;
-    if (!s.ready) {
+    if (!_splashDone) {
+      child = SplashAnimation(
+        key: const ValueKey('splash'),
+        onDone: () => setState(() => _splashDone = true),
+      );
+    } else if (!s.ready) {
       child = Center(
         key: const ValueKey('load'),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -118,7 +132,6 @@ class _HomeShellState extends State<HomeShell> {
   static const _items = [
     TabItem(Icons.sensors_rounded, 'Live'),
     TabItem(Icons.layers_rounded, 'История'),
-    TabItem(Icons.file_open_rounded, 'Импорт'),
     TabItem(Icons.tune_rounded, 'Настройки'),
   ];
 
@@ -144,7 +157,6 @@ class _HomeShellState extends State<HomeShell> {
     final pages = <Widget>[
       LiveScreen(onOpenHistory: () => go(1)),
       const HistoryScreen(),
-      ImportScreen(onImported: () => go(1)),
       const SettingsScreen(),
     ];
     return Scaffold(

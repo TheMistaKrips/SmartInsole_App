@@ -7,6 +7,11 @@ import '../ui/glass.dart';
 import '../ui/theme.dart';
 import 'connect.dart';
 import 'device.dart';
+import 'import.dart';
+
+/// Версия приложения — держите в согласии с `version:` в pubspec.yaml.
+const appVersion = '0.1.0';
+const appBuild = '1';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -157,6 +162,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ]),
               ),
+              const SectionTitle('Данные'),
+              Glass(
+                padding: const EdgeInsets.fromLTRB(16, 6, 12, 6),
+                child: SettingRow(
+                  icon: Icons.file_open_rounded,
+                  title: 'Импорт CSV',
+                  subtitle: 'Записи стелек и разметка шагов',
+                  trailing: Icon(Icons.chevron_right_rounded, color: p.text3),
+                  onTap: () => pushScreen(context, const ImportScreen(pushed: true)),
+                ),
+              ),
               const SectionTitle('Тема'),
               Segmented(
                 items: const ['Авто', 'Светлая', 'Тёмная'],
@@ -165,15 +181,41 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               const SectionTitle('О приложении'),
               Glass(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Row(children: [
-                    Text('SMART INSOLE', style: p.n(22)),
-                    const Spacer(),
-                    Text('v0.1', style: p.t(12, c: p.text3)),
+                child: Row(children: [
+                  Container(
+                    width: 54,
+                    height: 54,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(16),
+                      gradient: const LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [Palette.violet, Palette.limeDeep],
+                      ),
+                      boxShadow: [BoxShadow(color: Palette.violet.withValues(alpha: .3), blurRadius: 14, offset: const Offset(0, 6))],
+                    ),
+                    child: const Icon(Icons.do_not_step_rounded, color: Colors.white, size: 28),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text('SMART INSOLE', style: p.n(20)),
+                      const SizedBox(height: 2),
+                      Text('Умная стелька', style: p.t(13, c: p.text2, w: FontWeight.w500)),
+                    ]),
+                  ),
+                  Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: p.dark ? Palette.lime : p.pillTop,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Text('v$appVersion', style: p.n(15, c: p.dark ? const Color(0xFF121214) : p.pillText)),
+                    ),
+                    const SizedBox(height: 5),
+                    Text('сборка $appBuild', style: p.t(11.5, c: p.text3)),
                   ]),
-                  const SizedBox(height: 6),
-                  Text('BLE API v1 (8 датчиков, 200 Гц) и v2 (16 датчиков, 250 Гц). Детектор шага — порт step-detector/detector.py.',
-                      style: p.t(12.5, c: p.text2, w: FontWeight.w500, h: 1.35)),
                 ]),
               ),
             ],

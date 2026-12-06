@@ -81,6 +81,7 @@ class FeetView extends StatefulWidget {
     this.heatLeft,
     this.heatRight,
     this.onSensorTap,
+    this.onDoubleTap,
     this.highlight,
     this.showCop = true,
     this.alwaysShowSensors = false,
@@ -90,6 +91,9 @@ class FeetView extends StatefulWidget {
 
   final List<double>? heatLeft, heatRight;
   final void Function(Side side, int index)? onSensorTap;
+
+  /// Двойной тап по стопе (например, развернуть карту на весь экран).
+  final VoidCallback? onDoubleTap;
   final (Side, int)? highlight;
   final bool showCop;
   final bool alwaysShowSensors;
@@ -111,6 +115,7 @@ class _FeetViewState extends State<FeetView> with TickerProviderStateMixin {
   late final AnimationController _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 2400))
     ..repeat();
   Offset _origin = Offset.zero;
+  Offset? _dtPos;
   final _cop = <Side, Offset>{};
 
   @override
@@ -165,6 +170,14 @@ class _FeetViewState extends State<FeetView> with TickerProviderStateMixin {
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTapUp: (d) => _onTap(d, size),
+          onDoubleTapDown: widget.onDoubleTap == null ? null : (d) => _dtPos = d.localPosition,
+          onDoubleTap: widget.onDoubleTap == null
+              ? null
+              : () {
+                  if (_dtPos != null && _layout(size).hitFoot(_dtPos!) == null) return;
+                  AppScope.read(context).haptic(true);
+                  widget.onDoubleTap!();
+                },
           child: RepaintBoundary(
             child: CustomPaint(
               size: size,
@@ -367,13 +380,14 @@ class _FeetPainter extends CustomPainter {
 
 /// Подложка для стоп в стиле макета: фиолетовое стекло с тёплым светом сверху.
 class FeetPanel extends StatelessWidget {
-  const FeetPanel({super.key, required this.child, this.padding = const EdgeInsets.fromLTRB(12, 16, 12, 12)});
+  const FeetPanel({super.key, required this.child, this.padding = const EdgeInsets.fromLTRB(12, 16, 12, 12), this.radius = 30});
   final Widget child;
   final EdgeInsets padding;
+  final double radius;
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
-    final br = BorderRadius.circular(30);
+    final br = BorderRadius.circular(radius);
     return Container(
       decoration: BoxDecoration(
         borderRadius: br,

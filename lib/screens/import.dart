@@ -12,8 +12,11 @@ import 'session.dart';
 
 /// Импорт CSV: записи стелек (`t_us;c1..c8;`) и разметка шагов (`*_steps.csv`).
 class ImportScreen extends StatefulWidget {
-  const ImportScreen({super.key, this.onImported});
+  const ImportScreen({super.key, this.onImported, this.pushed = false});
   final VoidCallback? onImported;
+
+  /// Открыт отдельным экраном (из настроек): есть кнопка «назад» и свой Scaffold.
+  final bool pushed;
   @override
   State<ImportScreen> createState() => _ImportScreenState();
 }
@@ -65,15 +68,22 @@ class _ImportScreenState extends State<ImportScreen> with SingleTickerProviderSt
     final app = AppScope.of(context);
     final team = app.sessions.where((s) => s.source == SessionSource.team).toList();
     final imported = app.sortedSessions.where((s) => s.source == SessionSource.imported).toList();
-    return SafeArea(
+    final body = SafeArea(
       bottom: false,
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 560),
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 120),
+            padding: EdgeInsets.fromLTRB(20, 8, 20, widget.pushed ? 40 : 120),
             physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
             children: [
+              if (widget.pushed) ...[
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: GlassIconButton(icon: Icons.arrow_back_ios_new_rounded, onTap: () => Navigator.of(context).maybePop()),
+                ),
+                const SizedBox(height: 12),
+              ],
               Text('Импорт', style: p.t(34, w: FontWeight.w800, ls: -1.2)),
               Text('Графики и шаги из CSV-записей', style: p.t(13, c: p.text2, w: FontWeight.w500)),
               const SizedBox(height: 16),
@@ -146,6 +156,7 @@ class _ImportScreenState extends State<ImportScreen> with SingleTickerProviderSt
         ),
       ),
     );
+    return widget.pushed ? Scaffold(backgroundColor: Colors.transparent, body: body) : body;
   }
 }
 

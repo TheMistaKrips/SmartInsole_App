@@ -115,70 +115,65 @@ class _LiveScreenState extends State<LiveScreen> {
     );
   }
 
+  void _openFullMap(LiveEngine eng) {
+    Navigator.of(context).push(PageRouteBuilder<void>(
+      transitionDuration: const Duration(milliseconds: 560),
+      reverseTransitionDuration: const Duration(milliseconds: 420),
+      pageBuilder: (_, _, _) => _FullFeetScreen(
+        onSensorTap: (side, i) => _openSnapshot((snap) {
+          if (snap.rec(side) == null) return;
+          pushScreen(context, SensorScreen(session: snap, side: side, channel: i));
+        }),
+      ),
+      // Сам блок разворачивается через Hero, здесь только уход экрана
+      // при открытии датчика поверх карты.
+      transitionsBuilder: (_, a, sa, child) => screenTransition(kAlwaysCompleteAnimation, sa, child),
+    ));
+  }
+
   Widget _mapView(BuildContext context, LiveEngine eng) {
     final p = context.pal;
     const white = Colors.white;
-    String phase(Side side) {
-      final h = eng.feet[side]?.heat;
-      if (h == null) return '—';
-      final heel = h[6] + h[7], fore = h[0] + h[1] + h[2] + h[3];
-      if (heel + fore < .15) return 'перенос';
-      return heel > fore ? 'пятка' : 'носок';
-    }
+    void openSensor(Side side, int i) => _openSnapshot((snap) {
+          if (snap.rec(side) == null) return;
+          pushScreen(context, SensorScreen(session: snap, side: side, channel: i));
+        });
 
     return Column(key: const ValueKey('map'), children: [
-      FeetPanel(
-        padding: EdgeInsets.zero,
-        child: SizedBox(
-          height: 380,
-          child: Stack(children: [
-            const Positioned.fill(child: IgnorePointer(child: CustomPaint(painter: _CrosshairPainter()))),
-            Positioned(
-              left: 0,
-              right: 0,
-              top: 16,
-              child: Text('НАЖМИТЕ НА СТОПУ, ЧТОБЫ УВИДЕТЬ ДАТЧИКИ',
-                  textAlign: TextAlign.center, style: p.t(10.5, c: white.withValues(alpha: .8), w: FontWeight.w800, ls: 1.1)),
+      _PinchToOpen(
+        onOpen: () => _openFullMap(eng),
+        child: Hero(
+          tag: _feetHeroTag,
+          flightShuttleBuilder: _feetShuttle,
+          child: FeetPanel(
+            padding: EdgeInsets.zero,
+            child: SizedBox(
+              height: 380,
+              child: Stack(children: [
+                const Positioned.fill(child: IgnorePointer(child: CustomPaint(painter: _CrosshairPainter()))),
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  top: 16,
+                  child: Text('ТАП — ДАТЧИКИ · ДВОЙНОЙ ТАП — ВЕСЬ ЭКРАН',
+                      textAlign: TextAlign.center, style: p.t(10.5, c: white.withValues(alpha: .8), w: FontWeight.w800, ls: 1.1)),
+                ),
+                Positioned.fill(
+                  top: 40,
+                  bottom: 64,
+                  child: FeetView(
+                    height: 276,
+                    heatLeft: eng.feet[Side.left]?.heat,
+                    heatRight: eng.feet[Side.right]?.heat,
+                    repaint: eng.frame,
+                    onSensorTap: openSensor,
+                    onDoubleTap: () => _openFullMap(eng),
+                  ),
+                ),
+                Positioned(left: 20, right: 20, bottom: 14, child: _BalanceRow(eng: eng)),
+              ]),
             ),
-            Positioned.fill(
-              top: 40,
-              bottom: 64,
-              child: FeetView(
-                height: 276,
-                heatLeft: eng.feet[Side.left]?.heat,
-                heatRight: eng.feet[Side.right]?.heat,
-                repaint: eng.frame,
-                onSensorTap: (side, i) => _openSnapshot((snap) {
-                  if (snap.rec(side) == null) return;
-                  pushScreen(context, SensorScreen(session: snap, side: side, channel: i));
-                }),
-              ),
-            ),
-            Positioned(
-              left: 20,
-              right: 20,
-              bottom: 14,
-              child: ValueListenableBuilder<int>(
-                valueListenable: eng.slow,
-                builder: (context, _, _) {
-                  final l = (eng.balanceLeft * 100).round();
-                  Widget side(String title, int v, CrossAxisAlignment al) => Column(crossAxisAlignment: al, children: [
-                        Text(title, style: p.t(10.5, c: white.withValues(alpha: .85), w: FontWeight.w800, ls: 1)),
-                        const SizedBox(height: 4),
-                        Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
-                          Text('$v', style: p.n(34, c: white)),
-                          Text('%', style: p.t(12, c: white, w: FontWeight.w700)),
-                        ]),
-                      ]);
-                  return Row(children: [
-                    side('ЛЕВАЯ · ${phase(Side.left).toUpperCase()}', l, CrossAxisAlignment.start),
-                    const Spacer(),
-                    side('ПРАВАЯ · ${phase(Side.right).toUpperCase()}', 100 - l, CrossAxisAlignment.end),
-                  ]);
-                },
-              ),
-            ),
-          ]),
+          ),
         ),
       ),
       const SizedBox(height: 12),
@@ -394,13 +389,22 @@ class _LiveDotState extends State<_LiveDot> with SingleTickerProviderStateMixin 
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _c,
-      builder: (_, _) => Stack(alignment: Alignment.center, children: [
-        Container(
-          width: 10 + 14 * _c.value,
-          height: 10 + 14 * _c.value,
-          decoration: BoxDecoration(shape: BoxShape.circle, color: Palette.coral.withValues(alpha: (1 - _c.value) * .5)),
+    // Размер точки фиксирован (10×10): волна только рисуется поверх через
+    // Transform и не меняет раскладку, поэтому интерфейс под ней не прыгает.
+    return SizedBox(
+      width: 10,
+      height: 10,
+      child: Stack(clipBehavior: Clip.none, alignment: Alignment.center, children: [
+        AnimatedBuilder(
+          animation: _c,
+          builder: (_, _) => Transform.scale(
+            scale: 1 + 1.4 * _c.value,
+            child: Container(
+              width: 10,
+              height: 10,
+              decoration: BoxDecoration(shape: BoxShape.circle, color: Palette.coral.withValues(alpha: (1 - _c.value) * .5)),
+            ),
+          ),
         ),
         Container(width: 10, height: 10, decoration: const BoxDecoration(shape: BoxShape.circle, color: Palette.coral)),
       ]),
@@ -486,4 +490,204 @@ class _CrosshairPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_CrosshairPainter o) => false;
+}
+
+const _feetHeroTag = 'live-feet-panel';
+
+/// Во время полёта Hero рисуем только подложку, скругление тает до 0.
+Widget _feetShuttle(BuildContext _, Animation<double> a, HeroFlightDirection _, BuildContext _, BuildContext _) {
+  final c = CurvedAnimation(parent: a, curve: Curves.easeOutCubic);
+  return AnimatedBuilder(
+    animation: c,
+    builder: (_, _) => FeetPanel(radius: 30 * (1 - c.value), padding: EdgeInsets.zero, child: const SizedBox.expand()),
+  );
+}
+
+/// Щипок двумя пальцами по блоку открывает карту на весь экран.
+class _PinchToOpen extends StatefulWidget {
+  const _PinchToOpen({required this.child, required this.onOpen});
+  final Widget child;
+  final VoidCallback onOpen;
+  @override
+  State<_PinchToOpen> createState() => _PinchToOpenState();
+}
+
+class _PinchToOpenState extends State<_PinchToOpen> {
+  final _pts = <int, Offset>{};
+  double? _startSpan;
+  bool _fired = false;
+
+  double _span() {
+    final v = _pts.values.toList();
+    return (v[0] - v[1]).distance;
+  }
+
+  void _down(PointerDownEvent e) {
+    _pts[e.pointer] = e.position;
+    if (_pts.length == 2) {
+      _startSpan = _span();
+      _fired = false;
+    }
+  }
+
+  void _move(PointerMoveEvent e) {
+    if (!_pts.containsKey(e.pointer)) return;
+    _pts[e.pointer] = e.position;
+    if (_pts.length == 2 && _startSpan != null && !_fired && _span() - _startSpan! > 40) {
+      _fired = true;
+      widget.onOpen();
+    }
+  }
+
+  void _up(int pointer) {
+    _pts.remove(pointer);
+    if (_pts.length < 2) _startSpan = null;
+  }
+
+  @override
+  Widget build(BuildContext context) => Listener(
+        onPointerDown: _down,
+        onPointerMove: _move,
+        onPointerUp: (e) => _up(e.pointer),
+        onPointerCancel: (e) => _up(e.pointer),
+        child: widget.child,
+      );
+}
+
+/// Баланс Л/П и фаза шага под стопами.
+class _BalanceRow extends StatelessWidget {
+  const _BalanceRow({required this.eng});
+  final LiveEngine eng;
+
+  String _phase(Side side) {
+    final h = eng.feet[side]?.heat;
+    if (h == null) return '—';
+    final heel = h[6] + h[7], fore = h[0] + h[1] + h[2] + h[3];
+    if (heel + fore < .15) return 'перенос';
+    return heel > fore ? 'пятка' : 'носок';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    const white = Colors.white;
+    return ValueListenableBuilder<int>(
+      valueListenable: eng.slow,
+      builder: (context, _, _) {
+        final l = (eng.balanceLeft * 100).round();
+        Widget side(String title, int v, CrossAxisAlignment al) => Column(crossAxisAlignment: al, children: [
+              Text(title, style: p.t(10.5, c: white.withValues(alpha: .85), w: FontWeight.w800, ls: 1)),
+              const SizedBox(height: 4),
+              Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
+                Text('$v', style: p.n(34, c: white)),
+                Text('%', style: p.t(12, c: white, w: FontWeight.w700)),
+              ]),
+            ]);
+        return Row(children: [
+          side('ЛЕВАЯ · ${_phase(Side.left).toUpperCase()}', l, CrossAxisAlignment.start),
+          const Spacer(),
+          side('ПРАВАЯ · ${_phase(Side.right).toUpperCase()}', 100 - l, CrossAxisAlignment.end),
+        ]);
+      },
+    );
+  }
+}
+
+/// Карта стоп на весь экран: щипком приближать, тапом — датчики.
+class _FullFeetScreen extends StatefulWidget {
+  const _FullFeetScreen({required this.onSensorTap});
+  final void Function(Side side, int index) onSensorTap;
+  @override
+  State<_FullFeetScreen> createState() => _FullFeetScreenState();
+}
+
+class _FullFeetScreenState extends State<_FullFeetScreen> {
+  final _zoom = TransformationController();
+
+  @override
+  void dispose() {
+    _zoom.dispose();
+    super.dispose();
+  }
+
+  void _resetZoom() => _zoom.value = Matrix4.identity();
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    final eng = AppScope.of(context).engine;
+    final route = ModalRoute.of(context)!;
+    // Содержимое появляется, когда блок уже почти развернулся
+    final fade = CurvedAnimation(
+      parent: route.animation!,
+      curve: const Interval(.45, 1, curve: Curves.easeOut),
+      reverseCurve: const Interval(.6, 1, curve: Curves.easeIn),
+    );
+    const white = Colors.white;
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      body: Stack(children: [
+        const Positioned.fill(
+          child: Hero(
+            tag: _feetHeroTag,
+            flightShuttleBuilder: _feetShuttle,
+            child: FeetPanel(radius: 0, padding: EdgeInsets.zero, child: SizedBox.expand()),
+          ),
+        ),
+        Positioned.fill(
+          child: FadeTransition(
+            opacity: fade,
+            child: SafeArea(
+              child: Column(children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                  child: Row(children: [
+                    GlassIconButton(icon: Icons.close_rounded, onTap: () => Navigator.of(context).maybePop()),
+                    const Spacer(),
+                    Text('КАРТА ДАВЛЕНИЯ', style: p.t(12, c: white.withValues(alpha: .85), w: FontWeight.w800, ls: 1.2)),
+                    const Spacer(),
+                    GlassIconButton(icon: Icons.center_focus_strong_rounded, onTap: _resetZoom),
+                  ]),
+                ),
+                const SizedBox(height: 6),
+                Text('Щипком — приблизить, тап по датчику — подробности',
+                    textAlign: TextAlign.center, style: p.t(12, c: white.withValues(alpha: .7), w: FontWeight.w600)),
+                Expanded(
+                  child: LayoutBuilder(builder: (context, c) {
+                    return InteractiveViewer(
+                      transformationController: _zoom,
+                      minScale: 1,
+                      maxScale: 4,
+                      boundaryMargin: const EdgeInsets.all(40),
+                      child: SizedBox(
+                        width: c.maxWidth,
+                        height: c.maxHeight,
+                        child: Stack(children: [
+                          const Positioned.fill(child: IgnorePointer(child: CustomPaint(painter: _CrosshairPainter()))),
+                          Center(
+                            child: ListenableBuilder(
+                              listenable: eng,
+                              builder: (context, _) => FeetView(
+                                height: c.maxHeight * .9,
+                                alwaysShowSensors: true,
+                                heatLeft: eng.feet[Side.left]?.heat,
+                                heatRight: eng.feet[Side.right]?.heat,
+                                repaint: eng.frame,
+                                onSensorTap: widget.onSensorTap,
+                              ),
+                            ),
+                          ),
+                        ]),
+                      ),
+                    );
+                  }),
+                ),
+                Padding(padding: const EdgeInsets.fromLTRB(24, 0, 24, 16), child: _BalanceRow(eng: eng)),
+              ]),
+            ),
+          ),
+        ),
+      ]),
+    );
+  }
 }
